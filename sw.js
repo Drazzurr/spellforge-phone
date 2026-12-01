@@ -12,8 +12,8 @@
  * Spellforge bridge scripts plus a snapshot of the card library.
  */
 const CC_REF = '50961f62af7f3bb5a0f1980e241dfe8254962f35';
-const SHELL_VERSION = '5d00861ae91f';
-const SHELL_FILES = ["__spellforge/bridge-early.js","__spellforge/bridge.css","__spellforge/bridge.js","__spellforge/host.css","__spellforge/host.js","__spellforge/vendor/jszip.min.js","app.css","app.js","cc-index.json","icons/apple-touch-icon.png","icons/icon-192.png","icons/icon-512.png","icons/maskable-512.png","index.html","manifest.webmanifest"];
+const SHELL_VERSION = '092fdbd2577e';
+const SHELL_FILES = ["__spellforge/bridge-early.js","__spellforge/bridge.css","__spellforge/bridge.js","__spellforge/host.css","__spellforge/host.js","__spellforge/presets.json","__spellforge/vendor/jszip.min.js","app.css","app.js","cc-index.json","icons/apple-touch-icon.png","icons/icon-192.png","icons/icon-512.png","icons/maskable-512.png","index.html","manifest.webmanifest"];
 const SHELL_CACHE = `sf-shell-${SHELL_VERSION}`;
 const CC_CACHE = `sf-cc-${CC_REF.slice(0, 12)}`;
 const SOURCES = [
