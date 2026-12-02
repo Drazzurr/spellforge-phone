@@ -111,19 +111,37 @@
     if (!exportMenu.contains(e.target)) exportMenu.hidden = true;
   });
 
-  // Sections: move Card Conjurer's panels into ours.
+  // Sections: Card Conjurer's whole section container moves into our panel (its card-type
+  // scripts add their own sections to it later, e.g. Planeswalker, Saga, Class).
+  const sectionsRoot = $('#creator-menu-sections');
+  sectionsRoot.classList.remove('margin-bottom');
+  panelBody.appendChild(sectionsRoot);
   const sections = new Map();
-  for (const [id, label, sub] of SECTIONS) {
-    const node = document.getElementById(`creator-menu-${id}`);
-    if (!node) continue;
+  const ICON_FOR_EXTRA = 'more';
+  function register(node) {
+    const id = node.id.replace(/^creator-menu-/, '');
+    if (!id || sections.has(id) || id === 'tutorial') return;
+    const known = SECTIONS.find((x) => x[0] === id);
+    const label = known ? known[1] : id.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase());
+    const sub = known ? known[2] : `${label} layout options`;
     node.classList.remove('hidden');
     node.classList.add('sf-section');
-    node.hidden = true;
-    panelBody.appendChild(node);
-    const b = el('button', { type: 'button', class: 'sf-rail-btn', 'data-section': id, onclick: () => show(id) }, `${icon(id)}<span>${label}</span>`);
+    node.hidden = current !== id;
+    const b = el('button', { type: 'button', class: 'sf-rail-btn', 'data-section': id, onclick: () => show(id) }, `${icon(ICONS[id] ? id : ICON_FOR_EXTRA)}<span></span>`);
+    b.querySelector('span').textContent = label;
     rail.appendChild(b);
     sections.set(id, { node, button: b, label, sub });
+    if (!known) b.classList.add('sf-rail-extra');
   }
+  let current = null;
+  for (const [id] of SECTIONS) {
+    const node = document.getElementById(`creator-menu-${id}`);
+    if (node) register(node);
+  }
+  for (const node of [...sectionsRoot.children]) if (node.id) register(node);
+  new MutationObserver(() => {
+    for (const node of [...sectionsRoot.children]) if (node.id && !sections.has(node.id.replace(/^creator-menu-/, ''))) register(node);
+  }).observe(sectionsRoot, { childList: true });
   // The "automatically update frame" block and the download block sit outside the tabs.
   const leftovers = [...document.querySelectorAll('.creator-menu > .readable-background')];
   const auto = leftovers.find((d) => d.querySelector('#autoFrame'));
@@ -132,7 +150,7 @@
     sections.get('frame').node.prepend(auto);
   }
   // Card Conjurer's own tabs, tutorial and download links are replaced by ours.
-  $('#creator-menu-tabs')?.remove();
+  // (The tab strip stays in the hidden page: card-type scripts append their tabs to it.)
   $('#creator-menu-tutorial')?.remove();
   for (const d of leftovers) if (d !== auto) d.remove();
 
@@ -197,7 +215,6 @@
   }
 
   // ------------------------------------------------------------------ sections
-  let current = null;
   function show(id) {
     const s = sections.get(id);
     if (!s) return;
