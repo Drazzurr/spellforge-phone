@@ -13,7 +13,7 @@
  */
 const CC_REF = '50961f62af7f3bb5a0f1980e241dfe8254962f35';
 const CC_STYLE = 'css/style-9.css';
-const SHELL_VERSION = '3395e4051f4a';
+const SHELL_VERSION = '95da373a97cf';
 const SHELL_FILES = ["__spellforge/bridge-early.js","__spellforge/bridge.css","__spellforge/bridge.js","__spellforge/host.css","__spellforge/host.js","__spellforge/presets.json","__spellforge/shell-head.html","__spellforge/shell-tail.html","__spellforge/ui.css","__spellforge/ui.js","__spellforge/vendor/jszip.min.js","app.css","app.js","cc-index.json","icons/apple-touch-icon.png","icons/icon-192.png","icons/icon-512.png","icons/maskable-512.png","index.html","manifest.webmanifest"];
 const SHELL_CACHE = `sf-shell-${SHELL_VERSION}`;
 const CC_CACHE = `sf-cc-${CC_REF.slice(0, 12)}`;
@@ -210,52 +210,63 @@ async function librarySnapshot() {
 }
 
 // ------------------------------------------------------------------ messages from the app pages
+// The launcher drives offline downloads in small batches, one message each, because the
+// browser stops a service worker whose single event runs for more than a few minutes.
 self.addEventListener('message', (event) => {
   const { id, type, files } = event.data || {};
   const reply = (msg) => event.source && event.source.postMessage({ id, ...msg });
   if (type === 'prefetch') {
-    event.waitUntil(prefetch(files, (done, bytes, failed) => reply({ type: 'progress', done, bytes, failed })).then((r) => reply({ type: 'done', ...r })));
+    event.waitUntil(prefetch(files || [], (done, bytes) => reply({ type: 'progress', done, bytes })).then((r) => reply({ type: 'done', ...r })));
   } else if (type === 'cached') {
-    event.waitUntil(cachedPaths().then((paths) => reply({ type: 'cached', paths })));
+    event.waitUntil(cachedPaths().then((paths) => reply({ type: 'cached', paths }), (err) => reply({ type: 'error', message: String(err && err.message) })));
   } else if (type === 'clear-cc') {
     ccCachePromise = null;
     event.waitUntil(caches.delete(CC_CACHE).then(() => reply({ type: 'cleared' })));
+  } else if (type === 'ping') {
+    reply({ type: 'pong', version: SHELL_VERSION });
   }
-});
-
-let cancelPrefetch = false;
-self.addEventListener('message', (e) => {
-  if (e.data && e.data.type === 'cancel-prefetch') cancelPrefetch = true;
 });
 
 async function cachedPaths() {
   const cache = await ccCache();
   const prefix = `${self.location.origin}/__cc/`;
-  return (await cache.keys()).map((r) => r.url.slice(prefix.length));
+  // Cache keys come back as URLs, so "fonts/Gill Sans.otf" reads "fonts/Gill%20Sans.otf".
+  // Decode them, or files with spaces in their names never count as downloaded.
+  return (await cache.keys()).map((r) => {
+    const raw = r.url.slice(prefix.length);
+    try {
+      return decodeURIComponent(raw);
+    } catch {
+      return raw;
+    }
+  });
 }
 
+/** Downloads one batch. Returns how it went per file so the launcher can report it. */
 async function prefetch(files, onProgress) {
-  cancelPrefetch = false;
-  const have = new Set(await cachedPaths());
-  const todo = files.filter(([p]) => !have.has(p));
-  let done = files.length - todo.length;
+  const cache = await ccCache();
+  const todo = files.slice();
+  let done = 0;
   let bytes = 0;
-  let failed = 0;
+  const missing = []; // not in Card Conjurer's repository (404): retrying will not help
+  const failed = []; // network or storage trouble: worth another try
   let last = 0;
   const worker = async () => {
-    while (todo.length && !cancelPrefetch) {
+    while (todo.length) {
       const [p, size] = todo.shift();
       const res = await ccFile(p);
-      if (res.ok) bytes += size || 0;
-      else failed++;
+      if (res.status === 404) missing.push(p);
+      else if (!res.ok) failed.push(p);
+      // ccFile hands the file back even when the phone's storage refused it.
+      else if (await cache.match(`${self.location.origin}/__cc/${p}`)) bytes += size || 0;
+      else failed.push(p);
       done++;
       if (Date.now() - last > 400) {
         last = Date.now();
-        onProgress(done, bytes, failed);
+        onProgress(done, bytes);
       }
     }
   };
   await Promise.all(Array.from({ length: 6 }, worker));
-  onProgress(done, bytes, failed);
-  return { done, failed, cancelled: cancelPrefetch };
+  return { done, bytes, missing, failed };
 }
