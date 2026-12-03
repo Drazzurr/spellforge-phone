@@ -13,7 +13,7 @@
  */
 const CC_REF = '50961f62af7f3bb5a0f1980e241dfe8254962f35';
 const CC_STYLE = 'css/style-9.css';
-const SHELL_VERSION = '5c6b522044f9';
+const SHELL_VERSION = '3395e4051f4a';
 const SHELL_FILES = ["__spellforge/bridge-early.js","__spellforge/bridge.css","__spellforge/bridge.js","__spellforge/host.css","__spellforge/host.js","__spellforge/presets.json","__spellforge/shell-head.html","__spellforge/shell-tail.html","__spellforge/ui.css","__spellforge/ui.js","__spellforge/vendor/jszip.min.js","app.css","app.js","cc-index.json","icons/apple-touch-icon.png","icons/icon-192.png","icons/icon-512.png","icons/maskable-512.png","index.html","manifest.webmanifest"];
 const SHELL_CACHE = `sf-shell-${SHELL_VERSION}`;
 const CC_CACHE = `sf-cc-${CC_REF.slice(0, 12)}`;
