@@ -87,7 +87,7 @@
           ? 'Pick cards from your library. Spellforge makes a PDF with 9 real-size cards (63 x 88 mm) per page and cut marks. Print at 100% / actual size.'
           : "Pick cards from your library. Spellforge lays them out as deck sheets ready for Tabletop Simulator's Custom Deck."
       }</p>
-        <button type="button" class="sf-picker-close" aria-label="Close">×</button></div>
+        <button type="button" class="sf-picker-close" aria-label="Close"></button></div>
       <div class="sf-tts-bar">
         <label class="sf-tts-search"><input type="search" placeholder="Search your cards" aria-label="Search your cards"></label>
         <button type="button" class="sf-tts-link" data-all>Add all</button>
@@ -409,6 +409,7 @@
       thumb: new Uint8Array(await (await canvasBlob(thumb, 'image/png')).arrayBuffer()),
       cards,
     });
+    if (res?.jsonPath) window.spellforge?.logExport?.({ name, format: 'Tabletop Simulator saved object', path: res.jsonPath, where: 'file', count: cards.length });
     return { ...res, cards: cards.length };
   }
 
