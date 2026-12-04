@@ -13,8 +13,8 @@
  */
 const CC_REF = '50961f62af7f3bb5a0f1980e241dfe8254962f35';
 const CC_STYLE = 'css/style-9.css';
-const SHELL_VERSION = '12dc62d52f54';
-const SHELL_FILES = ["__spellforge/bridge-early.js","__spellforge/bridge.css","__spellforge/bridge.js","__spellforge/faces.js","__spellforge/host.css","__spellforge/host.js","__spellforge/myframes.js","__spellforge/presets.json","__spellforge/sets.js","__spellforge/shell-head.html","__spellforge/shell-tail.html","__spellforge/tts.js","__spellforge/ui.css","__spellforge/ui.js","__spellforge/vendor/jszip.min.js","app.css","app.js","cc-index.json","icons/apple-touch-icon.png","icons/icon-192.png","icons/icon-512.png","icons/maskable-512.png","index.html","manifest.webmanifest"];
+const SHELL_VERSION = '8c0da3515134';
+const SHELL_FILES = ["__spellforge/bridge-early.js","__spellforge/bridge.css","__spellforge/bridge.js","__spellforge/extras.js","__spellforge/faces.js","__spellforge/host.css","__spellforge/host.js","__spellforge/myframes.js","__spellforge/presets.json","__spellforge/sets.js","__spellforge/shell-head.html","__spellforge/shell-tail.html","__spellforge/tts.js","__spellforge/ui.css","__spellforge/ui.js","__spellforge/vendor/jszip.min.js","app.css","app.js","cc-index.json","icons/apple-touch-icon.png","icons/icon-192.png","icons/icon-512.png","icons/maskable-512.png","index.html","manifest.webmanifest"];
 const SHELL_CACHE = `sf-shell-${SHELL_VERSION}`;
 const CC_CACHE = `sf-cc-${CC_REF.slice(0, 12)}`;
 const SOURCES = [
@@ -35,6 +35,11 @@ const MIME = {
 const mimeOf = (p) => MIME[(p.split('.').pop() || '').toLowerCase()] || 'application/octet-stream';
 
 const BASE = new URL(self.registration.scope).pathname; // "/" or "/repo-name/"
+// Extra assets from openly licensed community projects (src/assets/extras.js): fetched from
+// their pinned upstream address the first time they are used, then kept for offline use.
+importScripts('__spellforge/extras.js');
+const EXTRAS = self.SpellforgeExtras;
+const EXTRAS_CACHE = 'sf-extras';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -63,6 +68,9 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) {
     if (JSZIP_CDN.test(req.url)) event.respondWith(shell('__spellforge/vendor/jszip.min.js'));
+    // Set-code watermarks: Card Conjurer asks an unpinned CDN every time; use the cached copy.
+    const kr = EXTRAS.KEYRUNE_CDN.exec(req.url);
+    if (kr) event.respondWith(extraFile(`sfx/keyrune/${kr[1]}`));
     return; // everything else external (Scryfall, fonts...) goes to the network as usual
   }
   let rel = decodeURIComponent(url.pathname);
@@ -73,13 +81,70 @@ self.addEventListener('fetch', (event) => {
     if (rel === '__spellforge/cc-fonts.css') return event.respondWith(fontsCss());
     return event.respondWith(shell(rel || 'index.html'));
   }
-  if (CC_ROOTS.has(top)) event.respondWith(cardConjurer(rel, req));
+  if (top === 'sfx') event.respondWith(extraFile(rel));
+  else if (CC_ROOTS.has(top)) event.respondWith(cardConjurer(rel, req));
   else if (SITE_PAGES.has(top) && req.mode === 'navigate') event.respondWith(Response.redirect(`${BASE}creator/`, 302));
 });
 
 async function shell(rel) {
   const hit = await caches.match(BASE + rel, { cacheName: SHELL_CACHE });
   return hit || fetch(BASE + rel);
+}
+
+// ------------------------------------------------------------------ extra assets
+function extraType(buf, rel) {
+  const b = new Uint8Array(buf, 0, Math.min(4, buf.byteLength));
+  if (b[0] === 0x89 && b[1] === 0x50) return 'image/png';
+  if (b[0] === 0xff && b[1] === 0xd8) return 'image/jpeg';
+  return mimeOf(rel);
+}
+function extraLooksRight(buf, rel) {
+  if (/\.svg$/i.test(rel)) return /<svg[\s>]/i.test(new TextDecoder().decode(buf.slice(0, 4096)));
+  const b = new Uint8Array(buf, 0, Math.min(2, buf.byteLength));
+  return (b[0] === 0x89 && b[1] === 0x50) || (b[0] === 0xff && b[1] === 0xd8);
+}
+async function extraFile(rel) {
+  if (rel === 'sfx/catalog.json') return new Response(JSON.stringify(EXTRAS.catalog()), { headers: { 'content-type': MIME.json } });
+  const urls = EXTRAS.urlsFor(rel);
+  if (!urls.length) return new Response('Not found', { status: 404 });
+  const key = `${self.location.origin}/__extras/${rel.slice(4)}`;
+  const cache = await caches.open(EXTRAS_CACHE);
+  const hit = await cache.match(key);
+  if (hit) return hit;
+  if (inflight.has(key)) return (await inflight.get(key)).clone();
+  const p = (async () => {
+    let last = 'no mirror answered';
+    for (const u of urls) {
+      try {
+        const res = await fetch(u, { mode: 'cors' });
+        if (!res.ok) {
+          last = `HTTP ${res.status}`;
+          continue;
+        }
+        const body = await res.arrayBuffer();
+        if (!extraLooksRight(body, rel)) {
+          last = 'unexpected content';
+          continue;
+        }
+        const out = new Response(body, { headers: { 'content-type': extraType(body, rel), 'access-control-allow-origin': '*' } });
+        try {
+          await cache.put(key, out.clone());
+        } catch (err) {
+          console.warn('[spellforge] could not cache', rel, err);
+        }
+        return out;
+      } catch (err) {
+        last = err && err.message;
+      }
+    }
+    return new Response(`Offline and not downloaded yet: ${rel} (${last})`, { status: 504 });
+  })();
+  inflight.set(key, p);
+  try {
+    return (await p).clone();
+  } finally {
+    inflight.delete(key);
+  }
 }
 
 // ------------------------------------------------------------------ Card Conjurer files
@@ -221,7 +286,7 @@ self.addEventListener('message', (event) => {
     event.waitUntil(cachedPaths().then((paths) => reply({ type: 'cached', paths }), (err) => reply({ type: 'error', message: String(err && err.message) })));
   } else if (type === 'clear-cc') {
     ccCachePromise = null;
-    event.waitUntil(caches.delete(CC_CACHE).then(() => reply({ type: 'cleared' })));
+    event.waitUntil(Promise.all([caches.delete(CC_CACHE), caches.delete(EXTRAS_CACHE)]).then(() => reply({ type: 'cleared' })));
   } else if (type === 'ping') {
     reply({ type: 'pong', version: SHELL_VERSION });
   }
