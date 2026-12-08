@@ -13,7 +13,7 @@
  */
 const CC_REF = '50961f62af7f3bb5a0f1980e241dfe8254962f35';
 const CC_STYLE = 'css/style-9.css';
-const SHELL_VERSION = 'cc586b85dab3';
+const SHELL_VERSION = 'e12f82b5a115';
 const SHELL_FILES = ["__spellforge/bridge-early.js","__spellforge/bridge.css","__spellforge/bridge.js","__spellforge/dash-screens.js","__spellforge/dash.css","__spellforge/dash.js","__spellforge/decks.js","__spellforge/engrave.js","__spellforge/extras.js","__spellforge/faces.js","__spellforge/fonts.js","__spellforge/fonts/Manrope-OFL.txt","__spellforge/fonts/manrope.woff2","__spellforge/help.js","__spellforge/home-desktop.js","__spellforge/host.css","__spellforge/host.js","__spellforge/myframes.js","__spellforge/presets.json","__spellforge/reminders.js","__spellforge/sets.js","__spellforge/shell-head.html","__spellforge/shell-tail.html","__spellforge/studio-core.js","__spellforge/studio-store.js","__spellforge/sync-core.js","__spellforge/sync.js","__spellforge/theme.css","__spellforge/tts.js","__spellforge/ui.css","__spellforge/ui.js","__spellforge/vendor/jszip.min.js","app.css","app.js","cc-index.json","icons/apple-touch-icon.png","icons/icon-192.png","icons/icon-512.png","icons/maskable-512.png","index.html","manifest.webmanifest"];
 const SHELL_CACHE = `sf-shell-${SHELL_VERSION}`;
 const CC_CACHE = `sf-cc-${CC_REF.slice(0, 12)}`;
