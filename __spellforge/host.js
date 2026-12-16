@@ -1,44 +1,18 @@
 /*
- * Spellforge host for the phone web app. Loaded into Card Conjurer's page before
- * bridge-early.js, it provides the same window.spellforgeHost API the desktop app
- * gets from Electron, backed by browser storage instead of files:
- *   - card library in IndexedDB (no 5 MB localStorage cap), with history and trash
+ * Spellforge host for the TEST version of the phone web app (web-next), derived from
+ * web/src/inject/host.js. Loaded into the new editor's page before bridge-early.js, it provides
+ * the same window.spellforgeHost API, backed by the test version's own storage:
+ *   - card library in IndexedDB 'spellforge-next' (next-store.js), never the live app's
+ *     'spellforge'; every write keeps the migration's rules (editedAt, source, nothing pruned)
  *   - auto-save and crash recovery
  *   - .sfcard open/save and PNG share/download
  */
 (() => {
   const BASE = window.__SF_BASE__ || '/';
-  const DB_NAME = 'spellforge';
-  const HISTORY_KEEP = 20;
 
-  // ------------------------------------------------------------------ IndexedDB
-  let dbPromise = null;
-  function db() {
-    if (!dbPromise) {
-      dbPromise = new Promise((resolve, reject) => {
-        const r = indexedDB.open(DB_NAME, 1);
-        r.onupgradeneeded = () => {
-          const d = r.result;
-          for (const s of ['cards', 'history', 'trash', 'state'])
-            if (!d.objectStoreNames.contains(s)) d.createObjectStore(s, s === 'history' || s === 'trash' ? { autoIncrement: true } : { keyPath: 'key' });
-        };
-        r.onsuccess = () => resolve(r.result);
-        r.onerror = () => reject(r.error);
-      });
-    }
-    return dbPromise;
-  }
-  async function tx(stores, mode, fn) {
-    const d = await db();
-    return new Promise((resolve, reject) => {
-      const t = d.transaction(stores, mode);
-      const out = fn(t);
-      t.oncomplete = () => resolve(out);
-      t.onerror = () => reject(t.error);
-      t.onabort = () => reject(t.error);
-    });
-  }
-  const reqP = (r) => new Promise((resolve, reject) => ((r.onsuccess = () => resolve(r.result)), (r.onerror = () => reject(r.error))));
+  // ------------------------------------------------------------------ storage (spellforge-next, next-store.js)
+  const S = window.SpellforgeNextStore;
+  if (!S) throw new Error('next-store.js must load before host.js');
 
   // Writes are queued so they land in order even if the page is busy.
   let queue = Promise.resolve();
@@ -47,7 +21,7 @@
   // Leaving the page (Home, Back, swiping the app away) can stop IndexedDB writes that have
   // not landed yet. Writes still waiting are kept in a small journal in localStorage (which
   // is written at once), and replayed the next time the launcher or editor opens.
-  const JOURNAL = 'sf-pending-writes';
+  const JOURNAL = 'sf-pending-writes'; // stored as 'sfn:sf-pending-writes' (sfn-env.js)
   let realLS = null;
   try {
     realLS = window.localStorage;
@@ -81,8 +55,39 @@
   }
 
   // ------------------------------------------------------------------ library (sync view over a snapshot)
+  // The snapshot has every card's name, but only the text of the card being opened (and of
+  // small cards): a library of cards with big uploaded art is hundreds of MB, and reading all
+  // of it made every editor open seconds slower. The rest is read in the background once the
+  // editor is idle, or right away by libraryLoad() when a feature needs particular cards.
   const lib = new Map(window.__sfLibrary || []);
+  const unloaded = new Set([...lib].filter(([, v]) => v == null).map(([k]) => k));
   const created = new Map();
+  let loading = Promise.resolve();
+  function libraryLoad(keys) {
+    const want = (keys ? [...keys] : [...unloaded]).filter((k) => unloaded.has(k));
+    if (!want.length) return loading;
+    loading = loading.then(() =>
+      S.getMany(want)
+        .then((got) => {
+          for (const k of want) {
+            if (!unloaded.has(k)) continue; // written meanwhile: that newer text wins
+            unloaded.delete(k);
+            const v = got.get(k);
+            if (v != null) lib.set(k, v);
+            else lib.delete(k);
+          }
+        })
+        .catch((err) => console.warn('[spellforge] library read', err)),
+    );
+    return loading;
+  }
+  /** Reads the cards the snapshot left out, a few at a time while the editor is idle. */
+  function fillLibrary() {
+    if (!unloaded.size) return;
+    const idle = window.requestIdleCallback || ((f) => setTimeout(f, 200));
+    idle(() => libraryLoad([...unloaded].slice(0, 4)).then(() => setTimeout(fillLibrary, 50)), { timeout: 2000 });
+  }
+  document.addEventListener('spellforge:ready', () => setTimeout(fillLibrary, 2500), { once: true });
   // Writes the last page couldn't finish (see JOURNAL): the launcher normally replays them
   // first; if the editor opened straight away, they are applied here.
   function replayJournal() {
@@ -105,56 +110,26 @@
     const prev = lib.get(key);
     if (prev === json) return;
     lib.set(key, json);
+    unloaded.delete(key);
     const now = Date.now();
-    track({ t: 'set', key, json, at: now }, () =>
-      tx(['cards', 'history'], 'readwrite', (t) => {
-        const cards = t.objectStore('cards');
-        const r = cards.get(key);
-        r.onsuccess = () => {
-          const old = r.result;
-          if (old && old.json !== json) {
-            const hist = t.objectStore('history');
-            hist.add({ key, json: old.json, savedAt: old.savedAt });
-            pruneHistory(hist, key);
-          }
-          cards.put({ key, json, savedAt: now, createdAt: old?.createdAt || created.get(key) || now });
-        };
-      }),
-    );
-  }
-  function pruneHistory(store, key) {
-    const keys = [];
-    const c = store.openCursor();
-    c.onsuccess = () => {
-      const cur = c.result;
-      if (cur) {
-        if (cur.value.key === key) keys.push(cur.primaryKey);
-        cur.continue();
-      } else keys.slice(0, Math.max(0, keys.length - HISTORY_KEEP)).forEach((k) => store.delete(k));
-    };
+    track({ t: 'set', key, json, at: now }, () => S.putJson(key, json, { touch: true, createdAt: created.get(key) || now }));
   }
   function libraryRemove(key) {
-    const json = lib.get(key);
-    if (json == null) return;
+    if (!lib.has(key)) return;
+    const json = lib.get(key); // null while not read yet: the trash copy is read from storage
     lib.delete(key);
-    track({ t: 'rm', key, json, at: Date.now() }, () =>
-      tx(['cards', 'trash'], 'readwrite', (t) => {
-        t.objectStore('trash').add({ key, json, deletedAt: Date.now() });
-        t.objectStore('cards').delete(key);
-      }).then(() => tx(['state'], 'readwrite', (t) => t.objectStore('state').delete(`thumb:${key}`))),
-    );
+    unloaded.delete(key);
+    track({ t: 'rm', key, json, at: Date.now() }, () => S.remove(key, { json }));
   }
 
   // ------------------------------------------------------------------ auto-save / recovery
-  async function stateGet(key) {
-    return tx(['state'], 'readonly', (t) => reqP(t.objectStore('state').get(key))).then((p) => p);
-  }
+  const stateGet = (key) => S.stateGet(key);
   function statePut(value) {
     for (const o of pending) if (o.t === 'state' && o.value.key === value.key) pending.delete(o); // only the newest counts
-    return track({ t: 'state', value }, () => tx(['state'], 'readwrite', (t) => t.objectStore('state').put(value)));
+    return track({ t: 'state', value }, () => S.statePut(value));
   }
   function stateDelete(key) {
-    return enqueue(() => tx(['state'], 'readwrite', (t) => t.objectStore('state').delete(key)));
+    return enqueue(() => S.stateDelete(key));
   }
   const cardName = (json) => {
     try {
@@ -239,6 +214,8 @@
   window.spellforgeHost = {
     platform: 'web',
     libraryKeys: () => [...lib.keys()],
+    libraryLoad,
+    libraryLoaded: (k) => !unloaded.has(k),
     libraryHas: (k) => lib.has(k),
     libraryGet: (k) => (lib.has(k) ? lib.get(k) : null),
     librarySet,
@@ -246,17 +223,17 @@
     /** [{ key, createdAt, updatedAt, thumb }] for the library gallery. */
     async libraryList() {
       await queue; // pending saves first
-      const [cards, thumbs] = await Promise.all([
-        tx(['cards'], 'readonly', (t) => reqP(t.objectStore('cards').getAll())).then((p) => p),
-        tx(['state'], 'readonly', (t) => reqP(t.objectStore('state').getAll(IDBKeyRange.bound('thumb:', 'thumb:\uffff')))).then((p) => p),
-      ]);
-      const pics = new Map(thumbs.map((t) => [t.key.slice(6), t.dataUrl]));
-      const setOf = (json) => /"sfSet":\{"id":"([^"\\]{1,80})"/.exec(String(json))?.[1] || null;
-      return cards.filter((c) => lib.has(c.key)).map((c) => ({ key: c.key, createdAt: c.createdAt || null, updatedAt: c.savedAt || null, thumb: pics.get(c.key) || null, set: setOf(lib.get(c.key) ?? c.json) }));
+      const rows = await S.list();
+      return rows
+        .filter((r) => lib.has(r.key))
+        .map((r) => {
+          const loaded = lib.get(r.key);
+          return { key: r.key, createdAt: r.createdAt || null, updatedAt: r.updatedAt || null, thumb: r.thumb || null, set: loaded != null ? S.setOf(loaded) : r.set };
+        });
     },
     librarySetThumb(key, dataUrl) {
       if (!lib.has(key) || !/^data:image\/jpeg;base64,/.test(String(dataUrl))) return Promise.resolve(false);
-      return enqueue(() => tx(['state'], 'readwrite', (t) => t.objectStore('state').put({ key: `thumb:${key}`, dataUrl }))).then(() => true);
+      return enqueue(() => S.setThumb(key, dataUrl)).then(() => true);
     },
     // No promptSync: the browser's own prompt() works on phones.
     autosave(json) {
@@ -293,7 +270,7 @@
     flush: () => queue,
     /** Leaving the page: keeps writes that haven't landed yet (replayed next time). */
     persistPending,
-    info: async () => ({ platform: 'web', base: BASE }),
+    info: async () => ({ platform: 'web', base: BASE, test: true }),
   };
   // Keep the library across browser storage clean-ups where the phone allows it.
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});

@@ -1,5 +1,14 @@
 /*
- * Spellforge phone app service worker.
+ * Spellforge TEST version (web-next) service worker, derived from web/src/sw.js.
+ *
+ * It shares the site with the live app's worker, so it keeps to its own corner:
+ *  - registered for its own folder only (the launcher registers it with scope './'); it never
+ *    unregisters another worker;
+ *  - its caches are sfn-shell-<version>, sfn-cc-<ref> and sfn-extras, and it only ever deletes
+ *    caches with its own sfn- prefix. The live app's Card Conjurer and extras caches (sf-cc-*,
+ *    sf-extras) are READ when they already hold a file, so nothing is downloaded twice; they are
+ *    never written or deleted from here;
+ *  - IndexedDB: it reads only 'spellforge-next' (the library snapshot), never the live databases.
  *
  * Serves two kinds of files:
  *  - Spellforge's own app shell (this site): cached on install, works offline.
@@ -13,10 +22,17 @@
  */
 const CC_REF = '50961f62af7f3bb5a0f1980e241dfe8254962f35';
 const CC_STYLE = 'css/style-9.css';
-const SHELL_VERSION = '151a23ece3de';
-const SHELL_FILES = ["__spellforge/backup-zip.js","__spellforge/bridge-early.js","__spellforge/bridge.css","__spellforge/bridge.js","__spellforge/dash-screens.js","__spellforge/dash.css","__spellforge/dash.js","__spellforge/decks.js","__spellforge/engrave.js","__spellforge/extras.js","__spellforge/faces.js","__spellforge/fonts.js","__spellforge/fonts/Manrope-OFL.txt","__spellforge/fonts/manrope.woff2","__spellforge/help.js","__spellforge/home-desktop.js","__spellforge/host.css","__spellforge/host.js","__spellforge/myframes.js","__spellforge/presets.json","__spellforge/reminders.js","__spellforge/sets.js","__spellforge/sfm-backup.js","__spellforge/sfm-codec.js","__spellforge/sfm-legacy-web.js","__spellforge/sfm-zip.js","__spellforge/shell-head.html","__spellforge/shell-tail.html","__spellforge/studio-core.js","__spellforge/studio-store.js","__spellforge/sync-core.js","__spellforge/sync.js","__spellforge/theme.css","__spellforge/tts.js","__spellforge/ui.css","__spellforge/ui.js","__spellforge/vendor/jszip.min.js","app.css","app.js","cc-index.json","icons/apple-touch-icon.png","icons/icon-192.png","icons/icon-512.png","icons/maskable-512.png","index.html","manifest.webmanifest"];
-const SHELL_CACHE = `sf-shell-${SHELL_VERSION}`;
-const CC_CACHE = `sf-cc-${CC_REF.slice(0, 12)}`;
+const SHELL_VERSION = '1c83c88fd516';
+const SHELL_FILES = ["__spellforge/bridge-early.js","__spellforge/bridge.css","__spellforge/bridge.js","__spellforge/dash-screens.js","__spellforge/dash.css","__spellforge/dash.js","__spellforge/decks.js","__spellforge/editor-page.html","__spellforge/editor/compat.js","__spellforge/editor/creator.html","__spellforge/editor/editor.css","__spellforge/editor/main.js","__spellforge/editor/popups.js","__spellforge/editor/render-loop.js","__spellforge/editor/state.js","__spellforge/editor/tab-art.js","__spellforge/editor/tab-collector.js","__spellforge/editor/tab-frame.js","__spellforge/editor/tab-import.js","__spellforge/editor/tab-layouts.js","__spellforge/editor/tab-setsymbol.js","__spellforge/editor/tab-text.js","__spellforge/editor/tab-watermark.js","__spellforge/engine/assets.js","__spellforge/engine/bottom-info.js","__spellforge/engine/card-model.js","__spellforge/engine/catalog/auto-frame.js","__spellforge/engine/catalog/build.js","__spellforge/engine/catalog/catalog.js","__spellforge/engine/catalog/driver.js","__spellforge/engine/catalog/frame-version.js","__spellforge/engine/catalog/index.js","__spellforge/engine/catalog/layout-data.js","__spellforge/engine/catalog/node.js","__spellforge/engine/catalog/sandbox.js","__spellforge/engine/catalog/scryfall.js","__spellforge/engine/catalog/worker-host.js","__spellforge/engine/catalog/worker.js","__spellforge/engine/core-wasm.js","__spellforge/engine/frames.js","__spellforge/engine/index.js","__spellforge/engine/layouts/class.js","__spellforge/engine/layouts/common.js","__spellforge/engine/layouts/dungeon.js","__spellforge/engine/layouts/index.js","__spellforge/engine/layouts/planeswalker.js","__spellforge/engine/layouts/qr-encode.js","__spellforge/engine/layouts/qrcode.js","__spellforge/engine/layouts/saga.js","__spellforge/engine/layouts/station.js","__spellforge/engine/pt-baseline.js","__spellforge/engine/render.js","__spellforge/engine/symbols.js","__spellforge/engine/text/canvas.js","__spellforge/engine/text/engrave.js","__spellforge/engine/text/fields.js","__spellforge/engine/text/index.js","__spellforge/engine/text/preprocess.js","__spellforge/engine/text/typeset.js","__spellforge/engine/wasm/spellforge_wasm.js","__spellforge/engine/wasm/spellforge_wasm_bg.wasm","__spellforge/engrave.js","__spellforge/extras.js","__spellforge/faces.js","__spellforge/fonts.js","__spellforge/fonts/Manrope-OFL.txt","__spellforge/fonts/manrope.woff2","__spellforge/help.js","__spellforge/home-desktop.js","__spellforge/host.css","__spellforge/host.js","__spellforge/migrate/autorun.js","__spellforge/migrate/backup.js","__spellforge/migrate/check.html","__spellforge/migrate/codec.js","__spellforge/migrate/guard.js","__spellforge/migrate/legacy-web.js","__spellforge/migrate/migrate.js","__spellforge/migrate/runner.html","__spellforge/migrate/zip.js","__spellforge/myframes.js","__spellforge/next-store.js","__spellforge/presets.json","__spellforge/reminders.js","__spellforge/sets.js","__spellforge/sfn-env.js","__spellforge/studio-core.js","__spellforge/studio-store.js","__spellforge/theme.css","__spellforge/tts.js","__spellforge/ui.css","__spellforge/ui.js","__spellforge/vendor/jszip.min.js","app.css","app.js","cc-index.json","icons/apple-touch-icon.png","icons/icon-192.png","icons/icon-512.png","icons/maskable-512.png","index.html","manifest.webmanifest","next.css"];
+const BUILD_BASE = '/spellforge-phone/';
+/** true when built as the main app (web-next/build.js MAIN=1), replacing the old web app at its address. */
+const MAIN = true;
+const SHELL_CACHE = `sfn-shell-${SHELL_VERSION}`;
+const CC_CACHE = `sfn-cc-${CC_REF.slice(0, 12)}`;
+/** The live app's caches for the same Card Conjurer revision and extras: read-only here. */
+const LIVE_CC_CACHE = `sf-cc-${CC_REF.slice(0, 12)}`;
+const LIVE_EXTRAS_CACHE = 'sf-extras';
+const OWN_PREFIX = 'sfn-';
 const SOURCES = [
   `https://raw.githubusercontent.com/joshbirnholz/cardconjurer/${CC_REF}/`,
   `https://cdn.jsdelivr.net/gh/joshbirnholz/cardconjurer@${CC_REF}/`,
@@ -34,12 +50,13 @@ const MIME = {
 };
 const mimeOf = (p) => MIME[(p.split('.').pop() || '').toLowerCase()] || 'application/octet-stream';
 
-const BASE = new URL(self.registration.scope).pathname; // "/" or "/repo-name/"
+const BASE = new URL(self.registration.scope).pathname; // the folder it was built for, e.g. "/spellforge-phone/next/"
+if (BASE !== BUILD_BASE) console.warn(`[spellforge] this build was made for ${BUILD_BASE} but runs at ${BASE}: rebuild with BASE=${BASE}`);
 // Extra assets from openly licensed community projects (src/assets/extras.js): fetched from
 // their pinned upstream address the first time they are used, then kept for offline use.
 importScripts('__spellforge/extras.js');
 const EXTRAS = self.SpellforgeExtras;
-const EXTRAS_CACHE = 'sf-extras';
+const EXTRAS_CACHE = 'sfn-extras';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -54,12 +71,20 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
+      let replaced = false;
       for (const key of await caches.keys()) {
-        if (key.startsWith('sf-shell-') && key !== SHELL_CACHE) await caches.delete(key);
+        // Only this version's own older shells (sfn-shell-*); the live app's sf-* caches are never touched.
+        if (key.startsWith(`${OWN_PREFIX}shell-`) && key !== SHELL_CACHE) {
+          await caches.delete(key);
+          replaced = true;
+        }
       }
       await self.clients.claim();
       // An app update: Home screens still showing the previous version reload into this one.
-      // (Editor pages are left alone so nothing being edited is interrupted; they update next time they open.)
+      // (Not on the first install: the launcher is already this version, and may be copying
+      // cards from the main app. Editor pages are left alone so nothing being edited is
+      // interrupted; they update next time they open.)
+      if (!replaced) return;
       for (const c of await self.clients.matchAll({ type: 'window' })) {
         const path = new URL(c.url).pathname;
         if ((path === BASE || path === `${BASE}index.html`) && 'navigate' in c) c.navigate(c.url).catch(() => {});
@@ -82,9 +107,18 @@ self.addEventListener('fetch', (event) => {
   let rel = decodeURIComponent(url.pathname);
   rel = rel.startsWith(BASE) ? rel.slice(BASE.length) : rel.replace(/^\//, '');
   const top = rel.split('/')[0];
+  // The new editor's page is this app's own (built from the editor and engine), not Card Conjurer's.
+  if (rel === 'creator' || rel === 'creator/' || rel === 'creator/index.html') {
+    // As the main app: a page of the old app still open when this version arrived can open the
+    // editor before the launcher has copied the old app's cards. Send it to the launcher first.
+    if (MAIN && req.mode === 'navigate') return event.respondWith(copyStarted().then((ok) => (ok ? editorPage(req) : Response.redirect(BASE, 302))));
+    return event.respondWith(editorPage(req));
+  }
   if (rel === '' || rel === 'index.html' || top === '__spellforge' || SHELL_FILES.includes(rel)) {
-    if (rel === '__spellforge/library-snapshot.js') return event.respondWith(librarySnapshot());
+    if (rel === '__spellforge/library-snapshot.js') return event.respondWith(librarySnapshot(url.searchParams.get('open')));
     if (rel === '__spellforge/cc-fonts.css') return event.respondWith(fontsCss());
+    // Card Conjurer's own creator page, unchanged: the engine reads its frame-group list from it.
+    if (rel === '__spellforge/cc-creator.html') return event.respondWith(ccFile('creator/index.html').then(asHtml));
     return event.respondWith(shell(rel || 'index.html'));
   }
   if (top === 'sfx') event.respondWith(extraFile(rel));
@@ -95,6 +129,30 @@ self.addEventListener('fetch', (event) => {
 async function shell(rel) {
   const hit = await caches.match(BASE + rel, { cacheName: SHELL_CACHE });
   return hit || fetch(BASE + rel);
+}
+
+const asHtml = async (res) => (res.ok ? new Response(await res.arrayBuffer(), { headers: { 'content-type': MIME.html, 'cache-control': 'no-store' } }) : res);
+
+/** The editor page (built by web-next/build.js) with the library snapshot for the card being opened. */
+async function editorPage(req) {
+  const res = await shell('__spellforge/editor-page.html');
+  if (!res.ok) return res;
+  const open = new URL(req.url).searchParams.get('open');
+  const tag = `<script src="${BASE}__spellforge/library-snapshot.js${open ? `?open=${encodeURIComponent(open)}` : ''}"></script>`;
+  const html = (await res.text()).replace('<!--sfn:library-snapshot-->', tag);
+  return new Response(html, { headers: { 'content-type': MIME.html, 'cache-control': 'no-store' } });
+}
+
+/**
+ * A file the live app's worker already downloaded (same site, same Card Conjurer revision), or
+ * null. Read-only: caches.match with a cacheName never creates the cache, and nothing is written.
+ */
+async function liveCopy(cacheName, key) {
+  try {
+    return (await caches.match(key, { cacheName })) || null;
+  } catch {
+    return null;
+  }
 }
 
 // ------------------------------------------------------------------ extra assets
@@ -115,7 +173,7 @@ async function extraFile(rel) {
   if (!urls.length) return new Response('Not found', { status: 404 });
   const key = `${self.location.origin}/__extras/${rel.slice(4)}`;
   const cache = await caches.open(EXTRAS_CACHE);
-  const hit = await cache.match(key);
+  const hit = (await cache.match(key)) || (await liveCopy(LIVE_EXTRAS_CACHE, key));
   if (hit) return hit;
   if (inflight.has(key)) return (await inflight.get(key)).clone();
   const p = (async () => {
@@ -162,7 +220,7 @@ const ccCache = () => (ccCachePromise = ccCachePromise || caches.open(CC_CACHE))
 async function ccFile(rel) {
   const key = `${self.location.origin}/__cc/${rel}`;
   const cache = await ccCache();
-  const hit = await cache.match(key);
+  const hit = (await cache.match(key)) || (await liveCopy(LIVE_CC_CACHE, key));
   if (hit) return hit;
   if (inflight.has(rel)) return (await inflight.get(rel)).clone();
   const p = (async () => {
@@ -199,21 +257,9 @@ async function cardConjurer(rel, req) {
   // Folder URLs ("/creator", "/creator/") mean the folder's index.html.
   let file = rel;
   if (file.endsWith('/') || !/\.[a-z0-9]+$/i.test(file.split('/').pop())) file = file.replace(/\/?$/, '/index.html');
-  const res = await ccFile(file);
-  if (file.endsWith('.html') && !/^creator\//.test(file)) return Response.redirect(`${BASE}creator/`, 302);
-  if (!file.endsWith('.html') || !res.ok) return res;
-  let html = await res.text();
-  // htmx in-page navigation asks for the bare fragment.
-  if (req.headers.get('hx-request')) return new Response(html, { headers: { 'content-type': MIME.html } });
-  if (!/<html[\s>]/i.test(html)) {
-    // Spellforge's own page shell instead of the site's header, menu and footer.
-    const part = async (f) => {
-      const r = await shell(`__spellforge/${f}`);
-      return r.ok ? r.text() : '';
-    };
-    html = (await part('shell-head.html')) + html + (await part('shell-tail.html'));
-  }
-  return new Response(injectIntoHtml(html), { headers: { 'content-type': MIME.html, 'cache-control': 'no-store' } });
+  // Card Conjurer's pages are never shown: its creator is replaced by the new editor (creator/).
+  if (file.endsWith('.html')) return req.mode === 'navigate' ? Response.redirect(`${BASE}creator/`, 302) : new Response('Not found', { status: 404 });
+  return ccFile(file);
 }
 
 /** The card fonts' @font-face rules from Card Conjurer's stylesheet, with absolute URLs. */
@@ -225,57 +271,73 @@ async function fontsCss() {
   return new Response(out, { headers: { 'content-type': MIME.css } });
 }
 
-function injectIntoHtml(html) {
-  const b = BASE;
-  html = html.replace(/<link[^>]+rel=["']manifest["'][^>]*>/gi, '');
-  html = html.replace(/<meta[^>]+name=["']viewport["'][^>]*>/gi, '');
-  const head =
-    `<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">` +
-    `<meta name="theme-color" content="#14161c"><link rel="manifest" href="${b}manifest.webmanifest">` +
-    `<script>window.__SF_BASE__=${JSON.stringify(b)};</script>` +
-    `<script src="${b}__spellforge/library-snapshot.js"></script>` +
-    `<script src="${b}__spellforge/host.js"></script>` +
-    `<script src="${b}__spellforge/bridge-early.js"></script>`;
-  const body = `<link rel="stylesheet" href="${b}__spellforge/bridge.css"><link rel="stylesheet" href="${b}__spellforge/host.css"><script defer src="${b}__spellforge/bridge.js"></script>`;
-  // The shell refers to its files from the site root; on GitHub Pages the app lives in a sub-folder.
-  if (b !== '/') html = html.replace(/(href|src)="\/__spellforge\//g, `$1="${b}__spellforge/`).replace(/src="\/js\//g, `src="${b}js/`);
-  const headAt = html.search(/<head[^>]*>/i);
-  if (headAt >= 0) {
-    const end = html.indexOf('>', headAt) + 1;
-    html = html.slice(0, end) + head + html.slice(end);
-  } else html = head + html;
-  const bodyEnd = html.lastIndexOf('</body>');
-  return bodyEnd >= 0 ? html.slice(0, bodyEnd) + body + html.slice(bodyEnd) : html + body;
-}
-
 // ------------------------------------------------------------------ card library snapshot
-// Card Conjurer reads saved cards synchronously (localStorage). The library lives in
-// IndexedDB (no 5 MB cap), so the page gets a synchronous snapshot as a script.
-function openDb() {
+// The editor reads saved cards synchronously, so the page gets a snapshot of the test version's
+// library ('spellforge-next', filled by the migration and this version's own saves) as a script.
+// The live app's 'spellforge' database is never opened here.
+const NEXT_DB = 'spellforge-next';
+function openNextDb() {
   return new Promise((resolve, reject) => {
-    const r = indexedDB.open('spellforge', 1);
-    r.onupgradeneeded = () => {
-      const db = r.result;
-      for (const s of ['cards', 'history', 'trash', 'state']) if (!db.objectStoreNames.contains(s)) db.createObjectStore(s, s === 'history' || s === 'trash' ? { autoIncrement: true } : { keyPath: 'key' });
-    };
+    // No version: an existing database opens as it is. The migration (on the launcher) creates
+    // and upgrades it; a fresh, empty one made here is upgraded by the migration later.
+    const r = indexedDB.open(NEXT_DB);
     r.onsuccess = () => resolve(r.result);
     r.onerror = () => reject(r.error);
   });
 }
 
-async function librarySnapshot() {
-  let cards = [];
+/** Has the launcher's copy from the old app's storage started here (it makes the 'meta' store)? */
+async function copyStarted() {
   try {
-    const db = await openDb();
-    cards = await new Promise((resolve, reject) => {
-      const q = db.transaction('cards').objectStore('cards').getAll();
-      q.onsuccess = () => resolve(q.result);
-      q.onerror = () => reject(q.error);
-    });
-    db.close();
+    const db = await openNextDb();
+    try {
+      return db.objectStoreNames.contains('meta');
+    } finally {
+      db.close();
+    }
+  } catch {
+    return true; // never keep anyone out of the editor because of this check
+  }
+}
+
+// Every card's name, but the text only of the card being opened, the auto-saved card and small
+// cards. Big cards (uploaded art) are read by the editor itself later, when it is idle.
+const SNAPSHOT_SMALL = 64 * 1024;
+async function librarySnapshot(openKey) {
+  let data = [];
+  try {
+    const db = await openNextDb();
+    try {
+      if (db.objectStoreNames.contains('cards') && db.objectStoreNames.contains('state')) {
+        const get = (store, q, how = 'get') =>
+          new Promise((resolve, reject) => {
+            const r = db.transaction(store).objectStore(store)[how](q);
+            r.onsuccess = () => resolve(r.result);
+            r.onerror = () => reject(r.error);
+          });
+        const [keys, metas, autosave] = await Promise.all([get('cards', undefined, 'getAllKeys'), get('state', IDBKeyRange.bound('nmeta:', 'nmeta:\uffff'), 'getAll'), get('state', 'autosave').catch(() => null)]);
+        const meta = new Map((metas || []).map((m) => [m.key.slice(6), m.rawRecord || {}]));
+        let autoKey = null;
+        try {
+          autoKey = autosave?.rawRecord?.json ? JSON.parse(autosave.rawRecord.json)?.sfKey : null;
+        } catch {}
+        const want = new Set([openKey, autoKey].filter(Boolean));
+        const rows = await Promise.all(
+          keys.map(async (key) => {
+            const m = meta.get(key);
+            const full = !m || !m.size || m.size <= SNAPSHOT_SMALL || want.has(key);
+            const c = full ? await get('cards', key) : null;
+            const json = full && c && typeof c.raw === 'string' ? c.raw : null;
+            return { key, createdAt: m?.createdAt ?? c?.createdAt ?? 0, json };
+          }),
+        );
+        rows.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+        data = rows.map((r) => [r.key, r.json]);
+      }
+    } finally {
+      db.close();
+    }
   } catch {}
-  cards.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
-  const data = cards.map((c) => [c.key, c.json]);
   const js = `window.__sfLibrary=${JSON.stringify(data).replace(/</g, '\\u003c')};`;
   return new Response(js, { headers: { 'content-type': MIME.js, 'cache-control': 'no-store' } });
 }
@@ -292,6 +354,7 @@ self.addEventListener('message', (event) => {
     event.waitUntil(cachedPaths().then((paths) => reply({ type: 'cached', paths }), (err) => reply({ type: 'error', message: String(err && err.message) })));
   } else if (type === 'clear-cc') {
     ccCachePromise = null;
+    // Only this version's own copies; the live app's caches stay as they are.
     event.waitUntil(Promise.all([caches.delete(CC_CACHE), caches.delete(EXTRAS_CACHE)]).then(() => reply({ type: 'cleared' })));
   } else if (type === 'ping') {
     reply({ type: 'pong', version: SHELL_VERSION });
@@ -301,9 +364,13 @@ self.addEventListener('message', (event) => {
 async function cachedPaths() {
   const cache = await ccCache();
   const prefix = `${self.location.origin}/__cc/`;
+  const keys = await cache.keys();
+  // Files the live app already has count too (they are read from its cache, read-only).
+  // caches.has first: opening a cache that isn't there would create it.
+  if (await caches.has(LIVE_CC_CACHE)) keys.push(...(await (await caches.open(LIVE_CC_CACHE)).keys()));
   // Cache keys come back as URLs, so "fonts/Gill Sans.otf" reads "fonts/Gill%20Sans.otf".
   // Decode them, or files with spaces in their names never count as downloaded.
-  return (await cache.keys()).map((r) => {
+  return [...new Set(keys.map((r) => r.url))].map((u) => ({ url: u })).map((r) => {
     const raw = r.url.slice(prefix.length);
     try {
       return decodeURIComponent(raw);
@@ -329,7 +396,7 @@ async function prefetch(files, onProgress) {
       if (res.status === 404) missing.push(p);
       else if (!res.ok) failed.push(p);
       // ccFile hands the file back even when the phone's storage refused it.
-      else if (await cache.match(`${self.location.origin}/__cc/${p}`)) bytes += size || 0;
+      else if ((await cache.match(`${self.location.origin}/__cc/${p}`)) || (await liveCopy(LIVE_CC_CACHE, `${self.location.origin}/__cc/${p}`))) bytes += size || 0;
       else failed.push(p);
       done++;
       if (Date.now() - last > 400) {
